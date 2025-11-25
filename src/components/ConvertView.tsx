@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { Upload, Download, Eye, FileText } from 'lucide-react';
 
 const ConvertView = ({
@@ -10,6 +10,7 @@ const ConvertView = ({
   parseICS,
   cardClasses
 }) => {
+  const fileInputRef = useRef(null);
   const [convertedContent, setConvertedContent] = useState('');
   const [convertedFilename, setConvertedFilename] = useState('');
   const [isConverting, setIsConverting] = useState(false);
@@ -272,7 +273,7 @@ const ConvertView = ({
           type="file"
           accept=".csv,.txt"
           className="hidden"
-          id="csv-upload"
+          ref={fileInputRef}
           onChange={(e) => {
             const file = e.target.files[0];
             if (file) {
@@ -284,7 +285,7 @@ const ConvertView = ({
         
         <div className="text-center">
           <button
-            onClick={() => document.getElementById('csv-upload').click()}
+            onClick={() => fileInputRef.current?.click()}
             disabled={isConverting}
             className="flex items-center gap-2 px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors mx-auto disabled:opacity-50 disabled:cursor-not-allowed"
           >
