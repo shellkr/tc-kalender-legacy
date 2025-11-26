@@ -129,6 +129,8 @@ const CalendarApp = () => {
     const newEvents = [];
     let currentEvent = null;
 
+    console.log('Parsing ICS content, total lines:', lines.length);
+
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
 
@@ -137,6 +139,8 @@ const CalendarApp = () => {
       } else if (line === 'END:VEVENT' && currentEvent) {
         if (currentEvent.start && currentEvent.end && currentEvent.summary) {
           newEvents.push(currentEvent);
+        } else {
+          console.warn('Incomplete event skipped:', currentEvent);
         }
         currentEvent = null;
       } else if (currentEvent) {
@@ -154,6 +158,11 @@ const CalendarApp = () => {
           currentEvent.id = line.substring(4);
         }
       }
+    }
+
+    console.log('Parsed events:', newEvents.length);
+    if (newEvents.length > 0) {
+      console.log('First event sample:', newEvents[0]);
     }
 
     return newEvents;
