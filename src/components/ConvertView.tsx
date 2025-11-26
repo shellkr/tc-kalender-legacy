@@ -237,8 +237,7 @@ const ConvertView = ({
   const handleImportToCalendar = () => {
     if (convertedContent) {
       try {
-        const parseResult = parseICS(convertedContent);
-        const newEvents = parseResult.events;
+        const newEvents = parseICS(convertedContent);
         const calendarId = Math.random().toString(36).substr(2, 9);
         
         setEvents([...events, ...newEvents.map(e => ({ ...e, calendarId }))]);
