@@ -176,14 +176,26 @@ const CalendarApp = () => {
 
   const fetchCalendarContent = useCallback(async (url) => {
     try {
+      // Try direct fetch first
       const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
       return await response.text();
     } catch (error) {
-      console.error('Error fetching calendar:', error);
-      throw error;
+      // If direct fetch fails (likely CORS), try with CORS proxy
+      console.warn('Direct fetch failed, trying with CORS proxy:', error);
+      try {
+        const proxyUrl = `https://corsproxy.io/?${encodeURIComponent(url)}`;
+        const proxyResponse = await fetch(proxyUrl);
+        if (!proxyResponse.ok) {
+          throw new Error(`Proxy fetch failed! status: ${proxyResponse.status}`);
+        }
+        return await proxyResponse.text();
+      } catch (proxyError) {
+        console.error('Both direct and proxy fetch failed:', proxyError);
+        throw new Error('Kunde inte hämta kalender. Kontrollera att URL:en är korrekt och tillgänglig.');
+      }
     }
   }, []);
 
