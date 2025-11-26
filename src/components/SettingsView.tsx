@@ -148,16 +148,14 @@ const SettingsView = ({
     
     try {
       const content = await fetchCalendarContent(url);
-      const parseResult = parseICS(content);
-      const newEvents = parseResult.events;
-      const calendarInfo = parseResult.calendarInfo;
+      const newEvents = parseICS(content);
       
       if (newEvents.length === 0) {
         alert('Inga händelser hittades i kalendern.');
         return;
       }
       
-      const calendarName = calendarInfo.name || 'Kalender från ' + new URL(url).hostname;
+      const calendarName = 'Kalender från ' + new URL(url).hostname;
       
       const newCalendar = {
         id: Math.random().toString(36).substr(2, 9),
