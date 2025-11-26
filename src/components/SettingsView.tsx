@@ -147,13 +147,8 @@ const SettingsView = ({
     }
     
     try {
-      console.log('Fetching calendar from URL:', url);
       const content = await fetchCalendarContent(url);
-      console.log('Fetched content length:', content.length);
-      console.log('First 500 chars:', content.substring(0, 500));
-      
       const newEvents = parseICS(content);
-      console.log('Events parsed:', newEvents.length);
       
       if (newEvents.length === 0) {
         alert('Inga händelser hittades i kalendern.');
