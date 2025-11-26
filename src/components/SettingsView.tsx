@@ -166,6 +166,13 @@ const SettingsView = ({
       setCalendarUrls([...(calendarUrls || []), newCalendar]);
       setEvents([...(events || []), ...newEvents.map(e => ({ ...e, calendarId: newCalendar.id }))]);
       
+      // Automatically add calendar to active profile
+      setProfiles((profiles || []).map(p => 
+        p.id === activeProfileId 
+          ? { ...p, calendarIds: [...(p.calendarIds || []), newCalendar.id] }
+          : p
+      ));
+      
       alert(newEvents.length + ' händelser laddade från ' + calendarName);
       setUrlInput('');
     } catch (error) {
@@ -176,9 +183,7 @@ const SettingsView = ({
   const handleICSUpload = async (file) => {
     try {
       const content = await file.text();
-      const parseResult = parseICS(content);
-      const newEvents = parseResult.events;
-      const calendarInfo = parseResult.calendarInfo;
+      const newEvents = parseICS(content);
       
       if (newEvents.length === 0) {
         alert('Inga händelser hittades i filen');
@@ -186,7 +191,7 @@ const SettingsView = ({
       }
       
       const calendarId = Math.random().toString(36).substr(2, 9);
-      const calendarName = calendarInfo.name || 'Uppladdad: ' + file.name;
+      const calendarName = 'Uppladdad: ' + file.name;
       
       const newCalendar = {
         id: calendarId,
@@ -196,6 +201,13 @@ const SettingsView = ({
       
       setCalendarUrls([...(calendarUrls || []), newCalendar]);
       setEvents([...(events || []), ...newEvents.map(e => ({ ...e, calendarId }))]);
+      
+      // Automatically add calendar to active profile
+      setProfiles((profiles || []).map(p => 
+        p.id === activeProfileId 
+          ? { ...p, calendarIds: [...(p.calendarIds || []), calendarId] }
+          : p
+      ));
       
       alert(newEvents.length + ' händelser laddade från ' + calendarName);
     } catch (error) {
