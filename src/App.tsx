@@ -128,9 +128,15 @@ const CalendarApp = () => {
     const lines = icsContent.split(/\r\n|\n|\r/);
     const newEvents = [];
     let currentEvent = null;
+    let calendarName = null;
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
+
+      // Extract calendar name
+      if (line.startsWith('X-WR-CALNAME:')) {
+        calendarName = line.substring(13).trim();
+      }
 
       if (line === 'BEGIN:VEVENT') {
         currentEvent = { calendarId };
@@ -156,7 +162,7 @@ const CalendarApp = () => {
       }
     }
 
-    return newEvents;
+    return { events: newEvents, calendarName };
   }, []);
 
   const parseDateString = (dateStr) => {
@@ -207,8 +213,8 @@ const CalendarApp = () => {
       for (const calendar of calendarUrls) {
         try {
           const icsContent = await fetchCalendarContent(calendar.url);
-          const calendarEvents = parseICS(icsContent, calendar.id);
-          allEvents.push(...calendarEvents);
+          const parseResult = parseICS(icsContent, calendar.id);
+          allEvents.push(...parseResult.events);
         } catch (error) {
           console.error(`Failed to load calendar ${calendar.name}:`, error);
         }
