@@ -1,15 +1,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Menu, X, Calendar, Upload, Settings, Moon, Sun, List, Grid, User, LogOut } from 'lucide-react';
+import { Menu, X, Calendar, Upload, Settings, Moon, Sun, List, Grid, User } from 'lucide-react';
 import ListView from './components/ListView';
 import MonthView from './components/MonthView';
 import ConvertView from './components/ConvertView';
 import SettingsView from './components/SettingsView';
-import LoginView from './components/LoginView';
 import { fetchSwedishHolidays } from './components/HolidaysUtil';
 
 const CalendarApp = () => {
-  const API_URL = 'http://localhost:3001/api';
-  
   const loadFromStorage = (key, defaultValue) => {
     try {
       const item = localStorage.getItem(key);
@@ -19,11 +16,6 @@ const CalendarApp = () => {
       return defaultValue;
     }
   };
-
-  // Auth state
-  const [isLoggedIn, setIsLoggedIn] = useState(() => !!localStorage.getItem('tcapp_auth_token'));
-  const [username, setUsername] = useState(() => localStorage.getItem('tcapp_username') || '');
-  const [authToken, setAuthToken] = useState(() => localStorage.getItem('tcapp_auth_token') || '');
 
   // Profile state
   const [profiles, setProfiles] = useState(() => 
@@ -131,85 +123,6 @@ const CalendarApp = () => {
   useEffect(() => {
     localStorage.setItem('tcapp_hiddenEvents', JSON.stringify(hiddenEvents));
   }, [hiddenEvents]);
-
-  // Sync settings to backend when logged in
-  useEffect(() => {
-    if (!isLoggedIn || !username) return;
-
-    const syncSettings = async () => {
-      try {
-        const settings = {
-          profiles,
-          activeProfileId,
-          activeView,
-          calendarUrls,
-          visibleCalendars,
-          selectedDate,
-          viewMode,
-          isDarkMode,
-          keywordRules,
-          hiddenEvents
-        };
-
-        await fetch(`${API_URL}/settings/save`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, settings })
-        });
-      } catch (error) {
-        console.error('Failed to sync settings:', error);
-      }
-    };
-
-    const timeoutId = setTimeout(syncSettings, 1000);
-    return () => clearTimeout(timeoutId);
-  }, [isLoggedIn, username, profiles, activeProfileId, activeView, calendarUrls, visibleCalendars, selectedDate, viewMode, isDarkMode, keywordRules, hiddenEvents]);
-
-  // Login handler
-  const handleLogin = async (loginUsername: string, token: string) => {
-    setUsername(loginUsername);
-    setAuthToken(token);
-    setIsLoggedIn(true);
-    
-    localStorage.setItem('tcapp_username', loginUsername);
-    localStorage.setItem('tcapp_auth_token', token);
-
-    // Load settings from backend
-    try {
-      const response = await fetch(`${API_URL}/settings/get`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: loginUsername })
-      });
-
-      const data = await response.json();
-      
-      if (data.success && data.settings) {
-        const s = data.settings;
-        if (s.profiles) setProfiles(s.profiles);
-        if (s.activeProfileId) setActiveProfileId(s.activeProfileId);
-        if (s.activeView) setActiveView(s.activeView);
-        if (s.calendarUrls) setCalendarUrls(s.calendarUrls);
-        if (s.visibleCalendars) setVisibleCalendars(s.visibleCalendars);
-        if (s.selectedDate) setSelectedDate(s.selectedDate);
-        if (s.viewMode) setViewMode(s.viewMode);
-        if (s.isDarkMode !== undefined) setIsDarkMode(s.isDarkMode);
-        if (s.keywordRules) setKeywordRules(s.keywordRules);
-        if (s.hiddenEvents) setHiddenEvents(s.hiddenEvents);
-      }
-    } catch (error) {
-      console.error('Failed to load settings:', error);
-    }
-  };
-
-  // Logout handler
-  const handleLogout = () => {
-    setIsLoggedIn(false);
-    setUsername('');
-    setAuthToken('');
-    localStorage.removeItem('tcapp_username');
-    localStorage.removeItem('tcapp_auth_token');
-  };
 
   const parseICS = useCallback((icsContent, calendarId) => {
     const lines = icsContent.split(/\r\n|\n|\r/);
@@ -397,15 +310,6 @@ const CalendarApp = () => {
   const cardClasses = `${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`;
   const activeProfile = profiles.find(p => p.id === activeProfileId) || profiles[0];
 
-  // Show login view if not logged in
-  if (!isLoggedIn) {
-    return (
-      <div className={`min-h-screen ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-gray-50 text-gray-900'}`}>
-        <LoginView isDarkMode={isDarkMode} onLogin={handleLogin} />
-      </div>
-    );
-  }
-
   return (
     <div className={`min-h-screen ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-gray-50 text-gray-900'}`}>
       {/* Header */}
@@ -433,10 +337,6 @@ const CalendarApp = () => {
             </div>
             
             <div className="flex items-center gap-2">
-              <span className={`px-3 py-1 rounded-lg text-sm ${isDarkMode ? 'bg-gray-700 text-gray-300' : 'bg-gray-100 text-gray-700'}`}>
-                {username}
-              </span>
-              
               <div className="relative">
                 <User className={`absolute left-3 top-1/2 -translate-y-1/2 ${isDarkMode ? 'text-gray-400' : 'text-gray-500'}`} size={16} />
                 <select
@@ -466,19 +366,6 @@ const CalendarApp = () => {
                 aria-label="Toggle dark mode"
               >
                 {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
-              </button>
-
-              <button
-                onClick={handleLogout}
-                className={`p-2 rounded-lg transition-colors ${
-                  isDarkMode 
-                    ? 'text-gray-300 hover:bg-gray-700' 
-                    : 'text-gray-600 hover:bg-gray-100'
-                }`}
-                aria-label="Logout"
-                title="Logga ut"
-              >
-                <LogOut size={20} />
               </button>
             </div>
           </div>
