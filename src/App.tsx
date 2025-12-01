@@ -4,9 +4,16 @@ import ListView from './components/ListView';
 import MonthView from './components/MonthView';
 import ConvertView from './components/ConvertView';
 import SettingsView from './components/SettingsView';
+import AuthView from './components/AuthView';
 import { fetchSwedishHolidays } from './components/HolidaysUtil';
+import { encryptData, decryptData, hashUsername } from './utils/crypto';
 
 const CalendarApp = () => {
+  // Authentication state
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [userPassword, setUserPassword] = useState('');
+
   const loadFromStorage = (key, defaultValue) => {
     try {
       const item = localStorage.getItem(key);
@@ -70,6 +77,104 @@ const CalendarApp = () => {
     { id: 'byte', keywords: ['turbyte', 'byte'], color: '#a855f7', textColor: '#ffffff', name: 'Turbyte' },
   ]));
 
+  // Check authentication on mount
+  useEffect(() => {
+    const session = localStorage.getItem('tcapp_auth_session');
+    if (session) {
+      try {
+        const sessionData = JSON.parse(session);
+        setCurrentUser(sessionData.username);
+        setIsAuthenticated(true);
+        // Load settings from server if available
+        loadSettingsFromServer(sessionData.username);
+      } catch (error) {
+        console.error('Invalid session:', error);
+        localStorage.removeItem('tcapp_auth_session');
+      }
+    }
+  }, []);
+
+  // Load settings from server
+  const loadSettingsFromServer = async (username) => {
+    try {
+      const userHash = await hashUsername(username);
+      const filename = `${userHash}.json`;
+      
+      const response = await fetch(`/storage/${filename}`);
+      if (response.ok) {
+        const encryptedData = await response.text();
+        // We'll decrypt when user provides password
+        console.log('Settings file found on server');
+      }
+    } catch (error) {
+      console.log('Using local settings (server not available)');
+    }
+  };
+
+  // Save settings to server
+  const saveSettingsToServer = async () => {
+    if (!isAuthenticated || !currentUser || !userPassword) return;
+
+    try {
+      const userHash = await hashUsername(currentUser);
+      const filename = `${userHash}.json`;
+
+      const settingsData = {
+        calendarUrls,
+        keywordRules,
+        profiles,
+        activeProfileId,
+        visibleCalendars,
+        darkMode: isDarkMode
+      };
+
+      const encrypted = await encryptData(settingsData, userPassword);
+
+      // In production, POST to your server
+      // For now, save to localStorage as backup
+      localStorage.setItem(`tcapp_server_backup_${currentUser}`, encrypted);
+      
+      console.log('Settings encrypted and ready to sync');
+    } catch (error) {
+      console.error('Failed to save settings:', error);
+    }
+  };
+
+  // Auto-save settings when they change
+  useEffect(() => {
+    if (isAuthenticated) {
+      const timeoutId = setTimeout(() => {
+        saveSettingsToServer();
+      }, 1000);
+      return () => clearTimeout(timeoutId);
+    }
+  }, [calendarUrls, keywordRules, profiles, activeProfileId, visibleCalendars, isDarkMode]);
+
+  // Handle login
+  const handleLogin = (username, password, settingsData) => {
+    setCurrentUser(username);
+    setUserPassword(password);
+    setIsAuthenticated(true);
+
+    // Apply loaded settings
+    if (settingsData) {
+      setCalendarUrls(settingsData.calendarUrls || []);
+      setKeywordRules(settingsData.keywordRules || []);
+      setProfiles(settingsData.profiles || [{ id: 'default', name: 'Standard', calendarIds: [] }]);
+      setActiveProfileId(settingsData.activeProfileId || 'default');
+      setVisibleCalendars(settingsData.visibleCalendars || []);
+      setIsDarkMode(settingsData.darkMode || false);
+    }
+  };
+
+  // Handle logout
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+    setUserPassword('');
+    localStorage.removeItem('tcapp_auth_session');
+  };
+
   // Update visible calendars when active profile changes
   useEffect(() => {
     const activeProfile = profiles.find(p => p.id === activeProfileId);
@@ -78,7 +183,7 @@ const CalendarApp = () => {
     }
   }, [activeProfileId, profiles]);
 
-  // Save profile data to localStorage
+  // Save to localStorage
   useEffect(() => {
     localStorage.setItem('tcapp_profiles', JSON.stringify(profiles));
   }, [profiles]);
@@ -133,7 +238,6 @@ const CalendarApp = () => {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
 
-      // Extract calendar name
       if (line.startsWith('X-WR-CALNAME:')) {
         calendarName = line.substring(13).trim();
       }
@@ -182,14 +286,12 @@ const CalendarApp = () => {
 
   const fetchCalendarContent = useCallback(async (url) => {
     try {
-      // Try direct fetch first
       const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
       return await response.text();
     } catch (error) {
-      // If direct fetch fails (likely CORS), try with CORS proxy
       console.warn('Direct fetch failed, trying with CORS proxy:', error);
       try {
         const proxyUrl = `https://corsproxy.io/?${encodeURIComponent(url)}`;
@@ -301,6 +403,19 @@ const CalendarApp = () => {
     return '';
   };
 
+  // Show auth view if not authenticated
+  if (!isAuthenticated) {
+    return (
+      <div className={`min-h-screen ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-gray-50 text-gray-900'}`}>
+        <AuthView 
+          onLogin={handleLogin}
+          isDarkMode={isDarkMode}
+          toggleDarkMode={toggleDarkMode}
+        />
+      </div>
+    );
+  }
+
   const menuItems = [
     { id: 'calendar', icon: Calendar, label: 'Kalendervy' },
     { id: 'convert', icon: Upload, label: 'CSV till ICS' },
@@ -312,7 +427,6 @@ const CalendarApp = () => {
 
   return (
     <div className={`min-h-screen ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-gray-50 text-gray-900'}`}>
-      {/* Header */}
       <header className={`sticky top-0 z-50 ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'} border-b shadow-sm`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
@@ -367,12 +481,23 @@ const CalendarApp = () => {
               >
                 {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
               </button>
+
+              <button
+                onClick={handleLogout}
+                className={`p-2 rounded-lg transition-colors ${
+                  isDarkMode 
+                    ? 'text-red-400 hover:bg-gray-700' 
+                    : 'text-red-600 hover:bg-gray-100'
+                }`}
+                title={`Inloggad som ${currentUser}`}
+              >
+                <User size={20} />
+              </button>
             </div>
           </div>
         </div>
       </header>
 
-      {/* Sidebar Menu */}
       {isMenuOpen && (
         <>
           <div 
@@ -421,7 +546,6 @@ const CalendarApp = () => {
         </>
       )}
 
-      {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {activeView === 'calendar' && (
           <div>

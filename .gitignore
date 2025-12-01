@@ -22,3 +22,11 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Other
+nginx.conf
+nginx.conf-old
+Containerfile
+Containerfile-old
+container-compose.yml
+container-compose.yml-old
