@@ -130,11 +130,31 @@ const CalendarApp = () => {
 
       const encrypted = await encryptData(settingsData, userPassword);
 
-      // In production, POST to your server
-      // For now, save to localStorage as backup
-      localStorage.setItem(`tcapp_server_backup_${currentUser}`, encrypted);
-      
-      console.log('Settings encrypted and ready to sync');
+      // Save to localStorage as backup
+      const localKey = `tcapp_${userHash}`;
+      localStorage.setItem(localKey, encrypted);
+
+      // Try to save to server
+      try {
+        const response = await fetch('/api/storage/save', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            filename: filename,
+            data: encrypted
+          })
+        });
+
+        if (response.ok) {
+          console.log('Settings synced to server successfully');
+        } else {
+          console.warn('Server sync failed, using localStorage only');
+        }
+      } catch (fetchError) {
+        console.warn('Server not available, using localStorage only');
+      }
     } catch (error) {
       console.error('Failed to save settings:', error);
     }
