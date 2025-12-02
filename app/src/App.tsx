@@ -43,21 +43,22 @@ const CalendarApp = () => {
     }));
   });
   const [calendarUrls, setCalendarUrls] = useState(loadFromStorage('tcapp_calendarUrls', []));
+  
+  // Initialize visible calendars from active profile
   const [visibleCalendars, setVisibleCalendars] = useState(() => {
-    const activeProfile = loadFromStorage('tcapp_profiles', [{ id: 'default', name: 'Standard Profil', calendarIds: [] }])
-      .find(p => p.id === loadFromStorage('tcapp_activeProfileId', 'default'));
+    const savedProfiles = loadFromStorage('tcapp_profiles', [{ id: 'default', name: 'Standard', calendarIds: [] }]);
+    const savedActiveId = loadFromStorage('tcapp_activeProfileId', 'default');
+    const activeProfile = savedProfiles.find(p => p.id === savedActiveId);
     
-    if (activeProfile && activeProfile.calendarIds.length > 0) {
+    if (activeProfile && activeProfile.calendarIds && activeProfile.calendarIds.length > 0) {
       return activeProfile.calendarIds;
     }
     
-    const saved = loadFromStorage('tcapp_visibleCalendars', null);
-    if (saved === null) {
-      const urls = loadFromStorage('tcapp_calendarUrls', []);
-      return urls.map(cal => cal.id);
-    }
-    return saved;
+    // Fallback to all calendars if profile has no selection
+    const urls = loadFromStorage('tcapp_calendarUrls', []);
+    return urls.map(cal => cal.id);
   });
+  
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(loadFromStorage('tcapp_selectedDate', new Date().toISOString().split('T')[0]));
   const [viewMode, setViewMode] = useState(loadFromStorage('tcapp_viewMode', 'list'));
@@ -68,6 +69,7 @@ const CalendarApp = () => {
   const [hiddenEvents, setHiddenEvents] = useState(loadFromStorage('tcapp_hiddenEvents', []));
 
   const hasAutoReloaded = useRef(false);
+  // Track if we're currently switching profiles to prevent sync loops
   const isProfileSwitching = useRef(false);
 
   const [keywordRules, setKeywordRules] = useState(loadFromStorage('tcapp_keywordRules', [
@@ -86,7 +88,6 @@ const CalendarApp = () => {
         const sessionData = JSON.parse(session);
         setCurrentUser(sessionData.username);
         setIsAuthenticated(true);
-        // Load settings from server if available
         loadSettingsFromServer(sessionData.username);
       } catch (error) {
         console.error('Invalid session:', error);
@@ -104,7 +105,6 @@ const CalendarApp = () => {
       const response = await fetch(`/api/storage?file=${filename}`);
       if (response.ok) {
         const encryptedData = await response.text();
-        // We'll decrypt when user provides password
         console.log('Settings file found on server');
       }
     } catch (error) {
@@ -125,17 +125,14 @@ const CalendarApp = () => {
         keywordRules,
         profiles,
         activeProfileId,
-        visibleCalendars,
         darkMode: isDarkMode
       };
 
       const encrypted = await encryptData(settingsData, userPassword);
 
-      // Save to localStorage as backup
       const localKey = `tcapp_${userHash}`;
       localStorage.setItem(localKey, encrypted);
 
-      // Try to save to server
       try {
         const response = await fetch('/api/storage', {
           method: 'POST',
@@ -169,7 +166,7 @@ const CalendarApp = () => {
       }, 1000);
       return () => clearTimeout(timeoutId);
     }
-  }, [calendarUrls, keywordRules, profiles, activeProfileId, visibleCalendars, isDarkMode]);
+  }, [calendarUrls, keywordRules, profiles, activeProfileId, isDarkMode]);
 
   // Handle login
   const handleLogin = (username, password, settingsData) => {
@@ -177,13 +174,20 @@ const CalendarApp = () => {
     setUserPassword(password);
     setIsAuthenticated(true);
 
-    // Apply loaded settings
     if (settingsData) {
       setCalendarUrls(settingsData.calendarUrls || []);
       setKeywordRules(settingsData.keywordRules || []);
       setProfiles(settingsData.profiles || [{ id: 'default', name: 'Standard', calendarIds: [] }]);
       setActiveProfileId(settingsData.activeProfileId || 'default');
-      setVisibleCalendars(settingsData.visibleCalendars || []);
+      
+      // Set visible calendars from the active profile
+      const activeProfile = (settingsData.profiles || []).find(p => p.id === (settingsData.activeProfileId || 'default'));
+      if (activeProfile && activeProfile.calendarIds && activeProfile.calendarIds.length > 0) {
+        setVisibleCalendars(activeProfile.calendarIds);
+      } else {
+        setVisibleCalendars((settingsData.calendarUrls || []).map(cal => cal.id));
+      }
+      
       setIsDarkMode(settingsData.darkMode || false);
     }
   };
@@ -196,50 +200,50 @@ const CalendarApp = () => {
     localStorage.removeItem('tcapp_auth_session');
   };
 
-  // Update visible calendars when active profile changes
+  // FIXED: Handle profile switching - load calendars from the selected profile
   useEffect(() => {
+    console.log('[Profile Switch] Active profile changed to:', activeProfileId);
     isProfileSwitching.current = true;
+    
     const activeProfile = profiles.find(p => p.id === activeProfileId);
-
-    console.log('Profile effect', {
-      activeProfileId,
-      activeProfile,
-      profilesCount: profiles.length,
-      calendarIds: activeProfile?.calendarIds,
-    });
-
+    
     if (activeProfile) {
-      if (activeProfile.calendarIds.length > 0) {
-        setVisibleCalendars(activeProfile.calendarIds);
-      } else {
-        // If no calendars set for this profile, show all
-        setVisibleCalendars(calendarUrls.map(cal => cal.id));
-      }
+      // Always use the profile's calendarIds array, even if it's empty
+      const profileCalendarIds = activeProfile.calendarIds || [];
+      console.log('[Profile Switch] Loading calendar IDs from profile:', profileCalendarIds);
+      setVisibleCalendars(profileCalendarIds);
     }
+    
+    // Small delay to prevent race conditions
     setTimeout(() => {
       isProfileSwitching.current = false;
-    }, 0);
-  }, [activeProfileId, profiles, calendarUrls]);
+    }, 100);
+  }, [activeProfileId, profiles.length]); // Only depend on activeProfileId and profiles length
 
-  // Update active profile's calendar selection when visibleCalendars changes (but not during profile switch)
+  // FIXED: Update profile's calendar selection when visibleCalendars changes
+  // But ONLY if we're not currently switching profiles
   useEffect(() => {
-    console.log('visibleCalendars changed', {
-      activeProfileId,
-      visibleCalendars,
-      isProfileSwitching: isProfileSwitching.current,
-    });
-
-    if (!isProfileSwitching.current) {
-      setProfiles(prevProfiles => 
-        prevProfiles.map(profile => 
-          profile.id === activeProfileId
-            ? { ...profile, calendarIds: visibleCalendars }
-            : profile
-        )
-      );
+    if (isProfileSwitching.current) {
+      console.log('[Calendar Update] Skipping update - profile switch in progress');
+      return;
     }
+    
+    console.log('[Calendar Update] Updating profile calendars:', visibleCalendars);
+    
+    setProfiles(prevProfiles => {
+      const updated = prevProfiles.map(profile => {
+        if (profile.id === activeProfileId) {
+          return { ...profile, calendarIds: visibleCalendars };
+        }
+        return profile;
+      });
+      
+      console.log('[Calendar Update] Updated profiles:', updated);
+      return updated;
+    });
   }, [visibleCalendars, activeProfileId]);
-  // Save to localStorage
+
+  // Save profile data to localStorage
   useEffect(() => {
     localStorage.setItem('tcapp_profiles', JSON.stringify(profiles));
   }, [profiles]);
@@ -259,6 +263,9 @@ const CalendarApp = () => {
   useEffect(() => {
     localStorage.setItem('tcapp_calendarUrls', JSON.stringify(calendarUrls));
   }, [calendarUrls]);
+
+  // REMOVED: Don't save visibleCalendars directly to localStorage
+  // It's now managed entirely through profiles
 
   useEffect(() => {
     localStorage.setItem('tcapp_selectedDate', JSON.stringify(selectedDate));
@@ -432,13 +439,11 @@ const CalendarApp = () => {
         return rule.id;
       }
     }
-    // Default type for events without a matching rule
     return 'default';
   };
 
   const getEventColor = (eventType) => {
     const rule = keywordRules.find(rule => rule.id === eventType);
-    // Match ListView default grey for unknown types
     return rule ? rule.color : 'rgb(183, 183, 183)';
   };
 
@@ -446,7 +451,7 @@ const CalendarApp = () => {
     const rule = keywordRules.find(rule => rule.id === eventType);
     return rule ? (rule.textColor || '#ffffff') : '#ffffff';
   };
-  // Show auth view if not authenticated
+
   if (!isAuthenticated) {
     return (
       <div className={`min-h-screen ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-gray-50 text-gray-900'}`}>

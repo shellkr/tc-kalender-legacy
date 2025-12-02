@@ -4,9 +4,16 @@ import ListView from './components/ListView';
 import MonthView from './components/MonthView';
 import ConvertView from './components/ConvertView';
 import SettingsView from './components/SettingsView';
+import AuthView from './components/AuthView';
 import { fetchSwedishHolidays } from './components/HolidaysUtil';
+import { encryptData, decryptData, hashUsername } from './utils/crypto';
 
 const CalendarApp = () => {
+  // Authentication state
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
+  const [userPassword, setUserPassword] = useState('');
+
   const loadFromStorage = (key, defaultValue) => {
     try {
       const item = localStorage.getItem(key);
@@ -36,21 +43,22 @@ const CalendarApp = () => {
     }));
   });
   const [calendarUrls, setCalendarUrls] = useState(loadFromStorage('tcapp_calendarUrls', []));
+  
+  // Initialize visible calendars from active profile
   const [visibleCalendars, setVisibleCalendars] = useState(() => {
-    const activeProfile = loadFromStorage('tcapp_profiles', [{ id: 'default', name: 'Standard Profil', calendarIds: [] }])
-      .find(p => p.id === loadFromStorage('tcapp_activeProfileId', 'default'));
+    const savedProfiles = loadFromStorage('tcapp_profiles', [{ id: 'default', name: 'Standard', calendarIds: [] }]);
+    const savedActiveId = loadFromStorage('tcapp_activeProfileId', 'default');
+    const activeProfile = savedProfiles.find(p => p.id === savedActiveId);
     
-    if (activeProfile && activeProfile.calendarIds.length > 0) {
+    if (activeProfile && activeProfile.calendarIds && activeProfile.calendarIds.length > 0) {
       return activeProfile.calendarIds;
     }
     
-    const saved = loadFromStorage('tcapp_visibleCalendars', null);
-    if (saved === null) {
-      const urls = loadFromStorage('tcapp_calendarUrls', []);
-      return urls.map(cal => cal.id);
-    }
-    return saved;
+    // Fallback to all calendars if profile has no selection
+    const urls = loadFromStorage('tcapp_calendarUrls', []);
+    return urls.map(cal => cal.id);
   });
+  
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState(loadFromStorage('tcapp_selectedDate', new Date().toISOString().split('T')[0]));
   const [viewMode, setViewMode] = useState(loadFromStorage('tcapp_viewMode', 'list'));
@@ -61,6 +69,8 @@ const CalendarApp = () => {
   const [hiddenEvents, setHiddenEvents] = useState(loadFromStorage('tcapp_hiddenEvents', []));
 
   const hasAutoReloaded = useRef(false);
+  // Track if we're currently switching profiles to prevent sync loops
+  const isProfileSwitching = useRef(false);
 
   const [keywordRules, setKeywordRules] = useState(loadFromStorage('tcapp_keywordRules', [
     { id: 'kti', keywords: ['kti'], color: '#ff6b35', textColor: '#ffffff', name: 'KTI' },
@@ -70,13 +80,173 @@ const CalendarApp = () => {
     { id: 'byte', keywords: ['turbyte', 'byte'], color: '#a855f7', textColor: '#ffffff', name: 'Turbyte' },
   ]));
 
-  // Update visible calendars when active profile changes
+  // Check authentication on mount
   useEffect(() => {
-    const activeProfile = profiles.find(p => p.id === activeProfileId);
-    if (activeProfile && activeProfile.calendarIds.length > 0) {
-      setVisibleCalendars(activeProfile.calendarIds);
+    const session = localStorage.getItem('tcapp_auth_session');
+    if (session) {
+      try {
+        const sessionData = JSON.parse(session);
+        setCurrentUser(sessionData.username);
+        setIsAuthenticated(true);
+        loadSettingsFromServer(sessionData.username);
+      } catch (error) {
+        console.error('Invalid session:', error);
+        localStorage.removeItem('tcapp_auth_session');
+      }
     }
-  }, [activeProfileId, profiles]);
+  }, []);
+
+  // Load settings from server
+  const loadSettingsFromServer = async (username) => {
+    try {
+      const userHash = await hashUsername(username);
+      const filename = `${userHash}.json`;
+      
+      const response = await fetch(`/api/storage?file=${filename}`);
+      if (response.ok) {
+        const encryptedData = await response.text();
+        console.log('Settings file found on server');
+      }
+    } catch (error) {
+      console.log('Using local settings (server not available)');
+    }
+  };
+
+  // Save settings to server
+  const saveSettingsToServer = async () => {
+    if (!isAuthenticated || !currentUser || !userPassword) return;
+
+    try {
+      const userHash = await hashUsername(currentUser);
+      const filename = `${userHash}.json`;
+
+      const settingsData = {
+        calendarUrls,
+        keywordRules,
+        profiles,
+        activeProfileId,
+        darkMode: isDarkMode
+      };
+
+      const encrypted = await encryptData(settingsData, userPassword);
+
+      const localKey = `tcapp_${userHash}`;
+      localStorage.setItem(localKey, encrypted);
+
+      try {
+        const response = await fetch('/api/storage', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            filename: filename,
+            data: encrypted
+          })
+        });
+
+        if (response.ok) {
+          console.log('Settings synced to server successfully');
+        } else {
+          console.warn('Server sync failed, using localStorage only');
+        }
+      } catch (fetchError) {
+        console.warn('Server not available, using localStorage only');
+      }
+    } catch (error) {
+      console.error('Failed to save settings:', error);
+    }
+  };
+
+  // Auto-save settings when they change
+  useEffect(() => {
+    if (isAuthenticated) {
+      const timeoutId = setTimeout(() => {
+        saveSettingsToServer();
+      }, 1000);
+      return () => clearTimeout(timeoutId);
+    }
+  }, [calendarUrls, keywordRules, profiles, activeProfileId, isDarkMode]);
+
+  // Handle login
+  const handleLogin = (username, password, settingsData) => {
+    setCurrentUser(username);
+    setUserPassword(password);
+    setIsAuthenticated(true);
+
+    if (settingsData) {
+      setCalendarUrls(settingsData.calendarUrls || []);
+      setKeywordRules(settingsData.keywordRules || []);
+      setProfiles(settingsData.profiles || [{ id: 'default', name: 'Standard', calendarIds: [] }]);
+      setActiveProfileId(settingsData.activeProfileId || 'default');
+      
+      // Set visible calendars from the active profile
+      const activeProfile = (settingsData.profiles || []).find(p => p.id === (settingsData.activeProfileId || 'default'));
+      if (activeProfile && activeProfile.calendarIds && activeProfile.calendarIds.length > 0) {
+        setVisibleCalendars(activeProfile.calendarIds);
+      } else {
+        setVisibleCalendars((settingsData.calendarUrls || []).map(cal => cal.id));
+      }
+      
+      setIsDarkMode(settingsData.darkMode || false);
+    }
+  };
+
+  // Handle logout
+  const handleLogout = () => {
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+    setUserPassword('');
+    localStorage.removeItem('tcapp_auth_session');
+  };
+
+  // FIXED: Handle profile switching - load calendars from the selected profile
+  useEffect(() => {
+    console.log('[Profile Switch] Active profile changed to:', activeProfileId);
+    isProfileSwitching.current = true;
+    
+    const activeProfile = profiles.find(p => p.id === activeProfileId);
+    
+    if (activeProfile) {
+      if (activeProfile.calendarIds && activeProfile.calendarIds.length > 0) {
+        console.log('[Profile Switch] Loading calendar IDs from profile:', activeProfile.calendarIds);
+        setVisibleCalendars(activeProfile.calendarIds);
+      } else {
+        // If profile has no calendars set, show all available calendars
+        const allCalendarIds = calendarUrls.map(cal => cal.id);
+        console.log('[Profile Switch] No calendars in profile, showing all:', allCalendarIds);
+        setVisibleCalendars(allCalendarIds);
+      }
+    }
+    
+    // Small delay to prevent race conditions
+    setTimeout(() => {
+      isProfileSwitching.current = false;
+    }, 100);
+  }, [activeProfileId, profiles.length]); // Only depend on activeProfileId and profiles length
+
+  // FIXED: Update profile's calendar selection when visibleCalendars changes
+  // But ONLY if we're not currently switching profiles
+  useEffect(() => {
+    if (isProfileSwitching.current) {
+      console.log('[Calendar Update] Skipping update - profile switch in progress');
+      return;
+    }
+    
+    console.log('[Calendar Update] Updating profile calendars:', visibleCalendars);
+    
+    setProfiles(prevProfiles => {
+      const updated = prevProfiles.map(profile => {
+        if (profile.id === activeProfileId) {
+          return { ...profile, calendarIds: visibleCalendars };
+        }
+        return profile;
+      });
+      
+      console.log('[Calendar Update] Updated profiles:', updated);
+      return updated;
+    });
+  }, [visibleCalendars, activeProfileId]);
 
   // Save profile data to localStorage
   useEffect(() => {
@@ -99,9 +269,8 @@ const CalendarApp = () => {
     localStorage.setItem('tcapp_calendarUrls', JSON.stringify(calendarUrls));
   }, [calendarUrls]);
 
-  useEffect(() => {
-    localStorage.setItem('tcapp_visibleCalendars', JSON.stringify(visibleCalendars));
-  }, [visibleCalendars]);
+  // REMOVED: Don't save visibleCalendars directly to localStorage
+  // It's now managed entirely through profiles
 
   useEffect(() => {
     localStorage.setItem('tcapp_selectedDate', JSON.stringify(selectedDate));
@@ -133,7 +302,6 @@ const CalendarApp = () => {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
 
-      // Extract calendar name
       if (line.startsWith('X-WR-CALNAME:')) {
         calendarName = line.substring(13).trim();
       }
@@ -182,14 +350,12 @@ const CalendarApp = () => {
 
   const fetchCalendarContent = useCallback(async (url) => {
     try {
-      // Try direct fetch first
       const response = await fetch(url);
       if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
       }
       return await response.text();
     } catch (error) {
-      // If direct fetch fails (likely CORS), try with CORS proxy
       console.warn('Direct fetch failed, trying with CORS proxy:', error);
       try {
         const proxyUrl = `https://corsproxy.io/?${encodeURIComponent(url)}`;
@@ -278,28 +444,30 @@ const CalendarApp = () => {
         return rule.id;
       }
     }
-    return '';
+    return 'default';
   };
 
-  const getEventColor = (summary) => {
-    const lowerSummary = summary.toLowerCase();
-    for (const rule of keywordRules) {
-      if (rule.keywords.some(keyword => lowerSummary.includes(keyword.toLowerCase()))) {
-        return rule.color;
-      }
-    }
-    return '';
+  const getEventColor = (eventType) => {
+    const rule = keywordRules.find(rule => rule.id === eventType);
+    return rule ? rule.color : 'rgb(183, 183, 183)';
   };
 
-  const getEventTextColor = (summary) => {
-    const lowerSummary = summary.toLowerCase();
-    for (const rule of keywordRules) {
-      if (rule.keywords.some(keyword => lowerSummary.includes(keyword.toLowerCase()))) {
-        return rule.textColor;
-      }
-    }
-    return '';
+  const getEventTextColor = (eventType) => {
+    const rule = keywordRules.find(rule => rule.id === eventType);
+    return rule ? (rule.textColor || '#ffffff') : '#ffffff';
   };
+
+  if (!isAuthenticated) {
+    return (
+      <div className={`min-h-screen ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-gray-50 text-gray-900'}`}>
+        <AuthView 
+          onLogin={handleLogin}
+          isDarkMode={isDarkMode}
+          toggleDarkMode={toggleDarkMode}
+        />
+      </div>
+    );
+  }
 
   const menuItems = [
     { id: 'calendar', icon: Calendar, label: 'Kalendervy' },
@@ -312,7 +480,6 @@ const CalendarApp = () => {
 
   return (
     <div className={`min-h-screen ${isDarkMode ? 'bg-gray-900 text-white' : 'bg-gray-50 text-gray-900'}`}>
-      {/* Header */}
       <header className={`sticky top-0 z-50 ${isDarkMode ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'} border-b shadow-sm`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
@@ -367,12 +534,23 @@ const CalendarApp = () => {
               >
                 {isDarkMode ? <Sun size={20} /> : <Moon size={20} />}
               </button>
+
+              <button
+                onClick={handleLogout}
+                className={`p-2 rounded-lg transition-colors ${
+                  isDarkMode 
+                    ? 'text-red-400 hover:bg-gray-700' 
+                    : 'text-red-600 hover:bg-gray-100'
+                }`}
+                title={`Inloggad som ${currentUser}`}
+              >
+                <User size={20} />
+              </button>
             </div>
           </div>
         </div>
       </header>
 
-      {/* Sidebar Menu */}
       {isMenuOpen && (
         <>
           <div 
@@ -421,7 +599,6 @@ const CalendarApp = () => {
         </>
       )}
 
-      {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {activeView === 'calendar' && (
           <div>
