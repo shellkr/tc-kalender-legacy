@@ -216,43 +216,15 @@ const SettingsView = ({
   };
 
   const removeCalendarUrl = (id) => {
-    setCalendarUrls((calendarUrls || []).filter(cal => cal.id !== id));
-    setEvents((events || []).filter(event => event.calendarId !== id));
-  };
-
-  const toggleCalendar = (calendarId) => {
-    setVisibleCalendars(prev => {
-      const newVisible = prev.includes(calendarId)
-        ? prev.filter(id => id !== calendarId)
-        : [...prev, calendarId];
+    if (window.confirm('Är du säker på att du vill ta bort denna kalender? Den kommer att tas bort från alla profiler.')) {
+      setCalendarUrls((calendarUrls || []).filter(cal => cal.id !== id));
+      setEvents((events || []).filter(event => event.calendarId !== id));
       
-      console.log('Toggling calendar:', calendarId);
-      console.log('Previous visible:', prev);
-      console.log('New visible:', newVisible);
-      
-      try {
-        localStorage.setItem('tcapp_visibleCalendars', JSON.stringify(newVisible));
-        console.log('Saved to localStorage:', newVisible);
-      } catch (error) {
-        console.warn('Failed to save visible calendars:', error);
-      }
-      
-      return newVisible;
-    });
-  };
-
-  const toggleAllCalendars = () => {
-    const calendars = calendarUrls || [];
-    const newVisible = (visibleCalendars || []).length === calendars.length 
-      ? [] 
-      : calendars.map(cal => cal.id);
-    
-    setVisibleCalendars(newVisible);
-    
-    try {
-      localStorage.setItem('tcapp_visibleCalendars', JSON.stringify(newVisible));
-    } catch (error) {
-      console.warn('Failed to save visible calendars:', error);
+      // Remove from all profiles
+      setProfiles((profiles || []).map(p => ({
+        ...p,
+        calendarIds: (p.calendarIds || []).filter(calId => calId !== id)
+      })));
     }
   };
 
@@ -322,12 +294,14 @@ const SettingsView = ({
       return;
     }
     
-    setProfiles((profiles || []).filter(p => p.id !== profileId));
-    
-    if (activeProfileId === profileId) {
-      const remainingProfiles = (profiles || []).filter(p => p.id !== profileId);
-      if (remainingProfiles.length > 0) {
-        setActiveProfileId(remainingProfiles[0].id);
+    if (window.confirm('Är du säker på att du vill ta bort denna profil?')) {
+      setProfiles((profiles || []).filter(p => p.id !== profileId));
+      
+      if (activeProfileId === profileId) {
+        const remainingProfiles = (profiles || []).filter(p => p.id !== profileId);
+        if (remainingProfiles.length > 0) {
+          setActiveProfileId(remainingProfiles[0].id);
+        }
       }
     }
   };
@@ -362,14 +336,23 @@ const SettingsView = ({
       const calendarIds = p.calendarIds || [];
       const hasCalendar = calendarIds.includes(calendarId);
       
+      const newCalendarIds = hasCalendar
+        ? calendarIds.filter(id => id !== calendarId)
+        : [...calendarIds, calendarId];
+      
+      // If this is the active profile, update visibleCalendars immediately
+      if (profileId === activeProfileId) {
+        setVisibleCalendars(newCalendarIds);
+      }
+      
       return {
         ...p,
-        calendarIds: hasCalendar
-          ? calendarIds.filter(id => id !== calendarId)
-          : [...calendarIds, calendarId]
+        calendarIds: newCalendarIds
       };
     }));
   };
+
+  const activeProfile = profiles?.find(p => p.id === activeProfileId);
 
   return (
     <div className="space-y-6">
@@ -386,10 +369,145 @@ const SettingsView = ({
         </button>
       </div>
 
+      {/* Profile Management Section - MOVED TO TOP */}
+      {profiles && (
+        <div className={'rounded-lg shadow-sm border p-4 sm:p-6 space-y-4 ' + cardClasses}>
+          <h3 className={'text-lg font-medium mb-4 ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>Profiler</h3>
+          <p className={'text-sm mb-4 ' + (isDarkMode ? 'text-gray-300' : 'text-gray-600')}>
+            Skapa profiler för att organisera dina kalendrar. Varje profil kan ha sina egna kalendrar.
+            <span className="block mt-2 font-medium text-blue-600 dark:text-blue-400">
+              ⚠️ Kalendersynlighet hanteras här - kryssa i de kalendrar du vill se i varje profil.
+            </span>
+          </p>
+
+          <div className="space-y-4">
+            {/* Add new profile */}
+            <div className="flex gap-2">
+              <input
+                type="text"
+                placeholder="Nytt profilnamn"
+                value={newProfileName}
+                onChange={(e) => setNewProfileName(e.target.value)}
+                onKeyPress={(e) => {
+                  if (e.key === 'Enter' && newProfileName.trim()) {
+                    addProfile();
+                  }
+                }}
+                className={'flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm ' + (isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300')}
+              />
+              <button
+                onClick={addProfile}
+                disabled={!newProfileName.trim()}
+                className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
+              >
+                <Plus size={16} />
+                Lägg till profil
+              </button>
+            </div>
+
+            {/* List of profiles */}
+            <div className="space-y-3">
+              {profiles.map((profile) => (
+                <div key={profile.id} className={'rounded-lg border p-4 ' + (isDarkMode ? 'bg-gray-700 border-gray-600' : 'bg-gray-50 border-gray-200')}>
+                  <div className="flex items-center justify-between mb-3">
+                    {editingProfileId === profile.id ? (
+                      <div className="flex-1 flex gap-2">
+                        <input
+                          type="text"
+                          value={editingProfileName}
+                          onChange={(e) => setEditingProfileName(e.target.value)}
+                          onKeyPress={(e) => {
+                            if (e.key === 'Enter') {
+                              saveProfileEdit();
+                            }
+                          }}
+                          className={'flex-1 px-3 py-2 border rounded-lg text-sm ' + (isDarkMode ? 'bg-gray-800 border-gray-600 text-white' : 'border-gray-300')}
+                          autoFocus
+                        />
+                        <button
+                          onClick={saveProfileEdit}
+                          className="p-2 text-green-600 hover:bg-green-100 rounded transition-colors"
+                        >
+                          <Save size={16} />
+                        </button>
+                        <button
+                          onClick={cancelEditProfile}
+                          className="p-2 text-red-600 hover:bg-red-100 rounded transition-colors"
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div>
+                          <h4 className={'font-medium ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>
+                            {profile.name}
+                            {profile.id === activeProfileId && (
+                              <span className="ml-2 text-xs bg-blue-600 text-white px-2 py-1 rounded">Aktiv</span>
+                            )}
+                          </h4>
+                          <p className={'text-sm ' + (isDarkMode ? 'text-gray-400' : 'text-gray-600')}>
+                            {profile.calendarIds?.length || 0} av {calendarUrls?.length || 0} kalendrar valda
+                          </p>
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => startEditProfile(profile)}
+                            className="p-2 text-blue-600 hover:bg-blue-100 rounded transition-colors"
+                          >
+                            <Edit3 size={16} />
+                          </button>
+                          {profiles.length > 1 && (
+                            <button
+                              onClick={() => deleteProfile(profile.id)}
+                              className="p-2 text-red-600 hover:bg-red-100 rounded transition-colors"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Calendar assignments for this profile */}
+                  {calendarUrls && calendarUrls.length > 0 && (
+                    <div className={'border-t pt-3 mt-3 space-y-2 ' + (isDarkMode ? 'border-gray-600' : 'border-gray-300')}>
+                      <p className={'text-sm font-medium mb-2 ' + (isDarkMode ? 'text-gray-300' : 'text-gray-700')}>
+                        Välj kalendrar för denna profil:
+                      </p>
+                      {calendarUrls.map((calendar) => {
+                        const isSelected = (profile.calendarIds || []).includes(calendar.id);
+                        return (
+                          <label
+                            key={calendar.id}
+                            className={'flex items-center gap-2 p-2 rounded cursor-pointer transition-colors ' + (isDarkMode ? 'hover:bg-gray-600' : 'hover:bg-gray-100')}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleCalendarInProfile(profile.id, calendar.id)}
+                              className="w-4 h-4 text-blue-600 rounded focus:ring-2 focus:ring-blue-500"
+                            />
+                            <span className={'text-sm ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>
+                              {calendar.name}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className={'rounded-lg shadow-sm border p-4 sm:p-6 space-y-4 ' + cardClasses}>
         <h3 className={'text-lg font-medium mb-4 ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>Kalenderkällor</h3>
         <p className={'text-sm mb-4 ' + (isDarkMode ? 'text-gray-300' : 'text-gray-600')}>
-          Hantera dina kalenderkällor (URL:er och uppladdade filer).
+          Lägg till eller ta bort kalenderkällor (URL:er och uppladdade filer). För att välja vilka kalendrar som ska visas, använd profilhantering ovan.
         </p>
         
         <div className="space-y-4">
@@ -451,46 +569,38 @@ const SettingsView = ({
                   </h4>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleAllCalendars();
-                    }}
-                    className="text-sm text-blue-600 hover:text-blue-700 transition-colors"
-                  >
-                    {(visibleCalendars || []).length === calendarUrls.length ? 'Dölj alla' : 'Visa alla'}
-                  </button>
                   {isCalendarListExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
                 </div>
               </div>
               
               {isCalendarListExpanded && (
                 <div className="space-y-2 pl-2">
-                  {calendarUrls.map((calendar) => (
-                    <div key={calendar.id} className={'flex items-start gap-2 p-3 rounded border ' + (isDarkMode ? 'bg-gray-700 border-gray-600' : 'bg-gray-50 border-gray-200')}>
-                      <input
-                        type="checkbox"
-                        checked={(visibleCalendars || []).includes(calendar.id)}
-                        onChange={() => toggleCalendar(calendar.id)}
-                        className="w-4 h-4 mt-0.5 text-blue-600 rounded focus:ring-2 focus:ring-blue-500 flex-shrink-0"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className={'font-medium text-sm break-words ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>
-                          {calendar.name}
+                  {calendarUrls.map((calendar) => {
+                    const isInActiveProfile = (activeProfile?.calendarIds || []).includes(calendar.id);
+                    
+                    return (
+                      <div key={calendar.id} className={'flex items-start gap-2 p-3 rounded border ' + (isDarkMode ? 'bg-gray-700 border-gray-600' : 'bg-gray-50 border-gray-200')}>
+                        <div className="flex-1 min-w-0">
+                          <div className={'font-medium text-sm break-words flex items-center gap-2 ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>
+                            {calendar.name}
+                            {isInActiveProfile && (
+                              <span className="text-xs bg-green-600 text-white px-2 py-0.5 rounded">Synlig</span>
+                            )}
+                          </div>
+                          <div className={'text-xs break-all ' + (isDarkMode ? 'text-gray-400' : 'text-gray-600')}>
+                            {calendar.url}
+                          </div>
                         </div>
-                        <div className={'text-xs break-all ' + (isDarkMode ? 'text-gray-400' : 'text-gray-600')}>
-                          {calendar.url}
-                        </div>
+                        <button
+                          onClick={() => removeCalendarUrl(calendar.id)}
+                          className="flex-shrink-0 p-2 text-red-600 hover:bg-red-100 rounded transition-colors"
+                          title="Ta bort kalender"
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
-                      <button
-                        onClick={() => removeCalendarUrl(calendar.id)}
-                        className="flex-shrink-0 p-2 text-red-600 hover:bg-red-100 rounded transition-colors"
-                        title="Ta bort kalender"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -804,135 +914,6 @@ const SettingsView = ({
               </div>
             </>
           )}
-        </div>
-      )}
-
-      {/* Profile Management Section */}
-      {profiles && (
-        <div className={'rounded-lg shadow-sm border p-4 sm:p-6 space-y-4 ' + cardClasses}>
-          <h3 className={'text-lg font-medium mb-4 ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>Profiler</h3>
-          <p className={'text-sm mb-4 ' + (isDarkMode ? 'text-gray-300' : 'text-gray-600')}>
-            Skapa profiler för att organisera dina kalendrar. Varje profil kan ha sina egna kalendrar.
-          </p>
-
-          <div className="space-y-4">
-            {/* Add new profile */}
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="Nytt profilnamn"
-                value={newProfileName}
-                onChange={(e) => setNewProfileName(e.target.value)}
-                onKeyPress={(e) => {
-                  if (e.key === 'Enter' && newProfileName.trim()) {
-                    addProfile();
-                  }
-                }}
-                className={'flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm ' + (isDarkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300')}
-              />
-              <button
-                onClick={addProfile}
-                disabled={!newProfileName.trim()}
-                className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50"
-              >
-                <Plus size={16} />
-                Lägg till profil
-              </button>
-            </div>
-
-            {/* List of profiles */}
-            <div className="space-y-3">
-              {profiles.map((profile) => (
-                <div key={profile.id} className={'rounded-lg border p-4 ' + (isDarkMode ? 'bg-gray-700 border-gray-600' : 'bg-gray-50 border-gray-200')}>
-                  <div className="flex items-center justify-between mb-3">
-                    {editingProfileId === profile.id ? (
-                      <div className="flex-1 flex gap-2">
-                        <input
-                          type="text"
-                          value={editingProfileName}
-                          onChange={(e) => setEditingProfileName(e.target.value)}
-                          onKeyPress={(e) => {
-                            if (e.key === 'Enter') {
-                              saveProfileEdit();
-                            }
-                          }}
-                          className={'flex-1 px-3 py-2 border rounded-lg text-sm ' + (isDarkMode ? 'bg-gray-800 border-gray-600 text-white' : 'border-gray-300')}
-                          autoFocus
-                        />
-                        <button
-                          onClick={saveProfileEdit}
-                          className="p-2 text-green-600 hover:bg-green-100 rounded transition-colors"
-                        >
-                          <Save size={16} />
-                        </button>
-                        <button
-                          onClick={cancelEditProfile}
-                          className="p-2 text-red-600 hover:bg-red-100 rounded transition-colors"
-                        >
-                          <X size={16} />
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <div>
-                          <h4 className={'font-medium ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>
-                            {profile.name}
-                            {profile.id === activeProfileId && (
-                              <span className="ml-2 text-xs bg-blue-600 text-white px-2 py-1 rounded">Aktiv</span>
-                            )}
-                          </h4>
-                          <p className={'text-sm ' + (isDarkMode ? 'text-gray-400' : 'text-gray-600')}>
-                            {profile.calendarIds?.length || 0} kalendrar
-                          </p>
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => startEditProfile(profile)}
-                            className="p-2 text-blue-600 hover:bg-blue-100 rounded transition-colors"
-                          >
-                            <Edit3 size={16} />
-                          </button>
-                          {profiles.length > 1 && (
-                            <button
-                              onClick={() => deleteProfile(profile.id)}
-                              className="p-2 text-red-600 hover:bg-red-100 rounded transition-colors"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Calendar assignments for this profile */}
-                  {calendarUrls && calendarUrls.length > 0 && (
-                    <div className={'border-t pt-3 mt-3 space-y-2 ' + (isDarkMode ? 'border-gray-600' : 'border-gray-300')}>
-                      <p className={'text-sm font-medium mb-2 ' + (isDarkMode ? 'text-gray-300' : 'text-gray-700')}>
-                        Kalendrar i denna profil:
-                      </p>
-                      {calendarUrls.map((calendar) => (
-                        <label
-                          key={calendar.id}
-                          className={'flex items-center gap-2 p-2 rounded cursor-pointer transition-colors ' + (isDarkMode ? 'hover:bg-gray-600' : 'hover:bg-gray-100')}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={(profile.calendarIds || []).includes(calendar.id)}
-                            onChange={() => toggleCalendarInProfile(profile.id, calendar.id)}
-                            className="w-4 h-4 text-blue-600 rounded focus:ring-2 focus:ring-blue-500"
-                          />
-                          <span className={'text-sm ' + (isDarkMode ? 'text-white' : 'text-gray-900')}>
-                            {calendar.name}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
       )}
     </div>
