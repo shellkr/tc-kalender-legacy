@@ -68,6 +68,7 @@ const CalendarApp = () => {
   const [hiddenEvents, setHiddenEvents] = useState(loadFromStorage('tcapp_hiddenEvents', []));
 
   const hasAutoReloaded = useRef(false);
+  const isProfileSwitching = useRef(false);
 
   const [keywordRules, setKeywordRules] = useState(loadFromStorage('tcapp_keywordRules', [
     { id: 'kti', keywords: ['kti'], color: '#ff6b35', textColor: '#ffffff', name: 'KTI' },
@@ -197,6 +198,7 @@ const CalendarApp = () => {
 
   // Update visible calendars when active profile changes
   useEffect(() => {
+    isProfileSwitching.current = true;
     const activeProfile = profiles.find(p => p.id === activeProfileId);
     if (activeProfile) {
       if (activeProfile.calendarIds.length > 0) {
@@ -206,17 +208,22 @@ const CalendarApp = () => {
         setVisibleCalendars(calendarUrls.map(cal => cal.id));
       }
     }
+    setTimeout(() => {
+      isProfileSwitching.current = false;
+    }, 0);
   }, [activeProfileId, profiles, calendarUrls]);
 
-  // Update active profile's calendar selection when visibleCalendars changes
+  // Update active profile's calendar selection when visibleCalendars changes (but not during profile switch)
   useEffect(() => {
-    setProfiles(prevProfiles => 
-      prevProfiles.map(profile => 
-        profile.id === activeProfileId
-          ? { ...profile, calendarIds: visibleCalendars }
-          : profile
-      )
-    );
+    if (!isProfileSwitching.current) {
+      setProfiles(prevProfiles => 
+        prevProfiles.map(profile => 
+          profile.id === activeProfileId
+            ? { ...profile, calendarIds: visibleCalendars }
+            : profile
+        )
+      );
+    }
   }, [visibleCalendars, activeProfileId]);
 
   // Save to localStorage
