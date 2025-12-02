@@ -136,7 +136,7 @@ const CalendarApp = () => {
 
       // Try to save to server
       try {
-        const response = await fetch('/api/storage/save', {
+        const response = await fetch('/api/storage', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
