@@ -198,10 +198,26 @@ const CalendarApp = () => {
   // Update visible calendars when active profile changes
   useEffect(() => {
     const activeProfile = profiles.find(p => p.id === activeProfileId);
-    if (activeProfile && activeProfile.calendarIds.length > 0) {
-      setVisibleCalendars(activeProfile.calendarIds);
+    if (activeProfile) {
+      if (activeProfile.calendarIds.length > 0) {
+        setVisibleCalendars(activeProfile.calendarIds);
+      } else {
+        // If no calendars set for this profile, show all
+        setVisibleCalendars(calendarUrls.map(cal => cal.id));
+      }
     }
-  }, [activeProfileId, profiles]);
+  }, [activeProfileId, profiles, calendarUrls]);
+
+  // Update active profile's calendar selection when visibleCalendars changes
+  useEffect(() => {
+    setProfiles(prevProfiles => 
+      prevProfiles.map(profile => 
+        profile.id === activeProfileId
+          ? { ...profile, calendarIds: visibleCalendars }
+          : profile
+      )
+    );
+  }, [visibleCalendars, activeProfileId]);
 
   // Save to localStorage
   useEffect(() => {
@@ -223,10 +239,6 @@ const CalendarApp = () => {
   useEffect(() => {
     localStorage.setItem('tcapp_calendarUrls', JSON.stringify(calendarUrls));
   }, [calendarUrls]);
-
-  useEffect(() => {
-    localStorage.setItem('tcapp_visibleCalendars', JSON.stringify(visibleCalendars));
-  }, [visibleCalendars]);
 
   useEffect(() => {
     localStorage.setItem('tcapp_selectedDate', JSON.stringify(selectedDate));
