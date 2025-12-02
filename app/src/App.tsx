@@ -200,6 +200,14 @@ const CalendarApp = () => {
   useEffect(() => {
     isProfileSwitching.current = true;
     const activeProfile = profiles.find(p => p.id === activeProfileId);
+
+    console.log('Profile effect', {
+      activeProfileId,
+      activeProfile,
+      profilesCount: profiles.length,
+      calendarIds: activeProfile?.calendarIds,
+    });
+
     if (activeProfile) {
       if (activeProfile.calendarIds.length > 0) {
         setVisibleCalendars(activeProfile.calendarIds);
@@ -215,6 +223,12 @@ const CalendarApp = () => {
 
   // Update active profile's calendar selection when visibleCalendars changes (but not during profile switch)
   useEffect(() => {
+    console.log('visibleCalendars changed', {
+      activeProfileId,
+      visibleCalendars,
+      isProfileSwitching: isProfileSwitching.current,
+    });
+
     if (!isProfileSwitching.current) {
       setProfiles(prevProfiles => 
         prevProfiles.map(profile => 
@@ -225,7 +239,6 @@ const CalendarApp = () => {
       );
     }
   }, [visibleCalendars, activeProfileId]);
-
   // Save to localStorage
   useEffect(() => {
     localStorage.setItem('tcapp_profiles', JSON.stringify(profiles));
@@ -419,29 +432,20 @@ const CalendarApp = () => {
         return rule.id;
       }
     }
-    return '';
+    // Default type for events without a matching rule
+    return 'default';
   };
 
-  const getEventColor = (summary) => {
-    const lowerSummary = summary.toLowerCase();
-    for (const rule of keywordRules) {
-      if (rule.keywords.some(keyword => lowerSummary.includes(keyword.toLowerCase()))) {
-        return rule.color;
-      }
-    }
-    return '';
+  const getEventColor = (eventType) => {
+    const rule = keywordRules.find(rule => rule.id === eventType);
+    // Match ListView default grey for unknown types
+    return rule ? rule.color : 'rgb(183, 183, 183)';
   };
 
-  const getEventTextColor = (summary) => {
-    const lowerSummary = summary.toLowerCase();
-    for (const rule of keywordRules) {
-      if (rule.keywords.some(keyword => lowerSummary.includes(keyword.toLowerCase()))) {
-        return rule.textColor;
-      }
-    }
-    return '';
+  const getEventTextColor = (eventType) => {
+    const rule = keywordRules.find(rule => rule.id === eventType);
+    return rule ? (rule.textColor || '#ffffff') : '#ffffff';
   };
-
   // Show auth view if not authenticated
   if (!isAuthenticated) {
     return (
