@@ -100,7 +100,7 @@ const CalendarApp = () => {
       const userHash = await hashUsername(username);
       const filename = `${userHash}.json`;
       
-      const response = await fetch(`/storage/${filename}`);
+      const response = await fetch(`/api/storage?file=${filename}`);
       if (response.ok) {
         const encryptedData = await response.text();
         // We'll decrypt when user provides password
