@@ -89,6 +89,7 @@ const ConvertView = ({
 
     let eventCount = 0;
     let skippedCount = 0;
+    let lastValidDate = null;
 
     // Process each data row
     for (let i = startIndex + 1; i < endIndex; i++) {
@@ -105,21 +106,54 @@ const ConvertView = ({
 
       console.log('Processing row:', { datum, kod, fran, till, anteckningar });
 
-      // Skip rows without date or code
-      if (!datum || !kod || datum.length < 8) {
+      // Skip rows with * in Kod column (summary rows)
+      if (kod === '*') {
+        console.log('Skipping summary row with *');
         skippedCount++;
         continue;
       }
 
-      // Parse date - expect format YYYY-MM-DD
-      const dateParts = datum.match(/(\d{4})-(\d{2})-(\d{2})/);
-      if (!dateParts) {
-        console.log('Invalid date format:', datum);
+      // If this row has a date, store it for potential detail rows that follow
+      if (datum && datum.length >= 8) {
+        const dateParts = datum.match(/(\d{4})-(\d{2})-(\d{2})/);
+        if (dateParts) {
+          lastValidDate = {
+            year: dateParts[1],
+            month: dateParts[2],
+            day: dateParts[3],
+            dateStr: dateParts[1] + dateParts[2] + dateParts[3]
+          };
+        }
+      }
+
+      // Skip rows without code or without a valid date (either in this row or from previous row)
+      if (!kod || (!datum && !lastValidDate)) {
         skippedCount++;
         continue;
       }
 
-      const dateStr = dateParts[1] + dateParts[2] + dateParts[3]; // YYYYMMDD
+      // Use the date from this row if present, otherwise use the last valid date (for detail rows)
+      let dateToUse = null;
+      if (datum && datum.length >= 8) {
+        const dateParts = datum.match(/(\d{4})-(\d{2})-(\d{2})/);
+        if (dateParts) {
+          dateToUse = {
+            year: dateParts[1],
+            month: dateParts[2],
+            day: dateParts[3],
+            dateStr: dateParts[1] + dateParts[2] + dateParts[3]
+          };
+        }
+      } else if (lastValidDate) {
+        // This is a detail row - use the last valid date
+        dateToUse = lastValidDate;
+      }
+
+      if (!dateToUse) {
+        console.log('No valid date found, skipping');
+        skippedCount++;
+        continue;
+      }
 
       // Parse times
       let startTime = '090000'; // Default 09:00
@@ -151,18 +185,22 @@ const ConvertView = ({
       const eventId = Math.random().toString(36).substr(2, 9);
       
       icsContent += 'BEGIN:VEVENT\n';
-      icsContent += `DTSTART:${dateStr}T${startTime}\n`;
+      icsContent += `DTSTART:${dateToUse.dateStr}T${startTime}\n`;
       
       if (isNextDay) {
         // Calculate next day for end time
-        const startDate = new Date(parseInt(dateParts[1]), parseInt(dateParts[2]) - 1, parseInt(dateParts[3]));
+        const startDate = new Date(
+          parseInt(dateToUse.year), 
+          parseInt(dateToUse.month) - 1, 
+          parseInt(dateToUse.day)
+        );
         const endDate = new Date(startDate.getTime() + 24 * 60 * 60 * 1000);
         const endDateStr = endDate.getFullYear() + 
                           String(endDate.getMonth() + 1).padStart(2, '0') + 
                           String(endDate.getDate()).padStart(2, '0');
         icsContent += `DTEND:${endDateStr}T${endTime}\n`;
       } else {
-        icsContent += `DTEND:${dateStr}T${endTime}\n`;
+        icsContent += `DTEND:${dateToUse.dateStr}T${endTime}\n`;
       }
       
       icsContent += `SUMMARY:${kod}\n`;
