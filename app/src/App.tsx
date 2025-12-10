@@ -89,9 +89,19 @@ const CalendarApp = () => {
     if (session) {
       try {
         const sessionData = JSON.parse(session);
-        setCurrentUser(sessionData.username);
-        setIsAuthenticated(true);
-        loadSettingsFromServer(sessionData.username);
+        const storedPassword = sessionStorage.getItem('tcapp_temp_password');
+        
+        if (storedPassword) {
+          // We have the password, can fully restore session
+          setCurrentUser(sessionData.username);
+          setUserPassword(storedPassword);
+          setIsAuthenticated(true);
+          loadSettingsFromServer(sessionData.username, storedPassword);
+        } else {
+          // No password - need to re-authenticate
+          console.log('Session expired, password not available');
+          localStorage.removeItem('tcapp_auth_session');
+        }
       } catch (error) {
         console.error('Invalid session:', error);
         localStorage.removeItem('tcapp_auth_session');
@@ -100,7 +110,7 @@ const CalendarApp = () => {
   }, []);
 
   // Load settings from server
-  const loadSettingsFromServer = async (username) => {
+  const loadSettingsFromServer = async (username, password) => {
     try {
       const userHash = await hashUsername(username);
       const filename = `${userHash}.json`;
@@ -108,7 +118,32 @@ const CalendarApp = () => {
       const response = await fetch(`/api/storage?file=${filename}`);
       if (response.ok) {
         const encryptedData = await response.text();
-        console.log('Settings file found on server');
+        console.log('Settings file found on server, decrypting...');
+        
+        try {
+          const settingsData = await decryptData(encryptedData, password);
+          console.log('Settings decrypted successfully');
+          
+          // Apply loaded settings
+          if (settingsData.calendarUrls) setCalendarUrls(settingsData.calendarUrls);
+          if (settingsData.keywordRules) setKeywordRules(settingsData.keywordRules);
+          if (settingsData.profiles) setProfiles(settingsData.profiles);
+          if (settingsData.activeProfileId) setActiveProfileId(settingsData.activeProfileId);
+          if (settingsData.darkMode !== undefined) setIsDarkMode(settingsData.darkMode);
+          
+          // Set visible calendars from active profile
+          const activeProfile = (settingsData.profiles || []).find(
+            p => p.id === (settingsData.activeProfileId || 'default')
+          );
+          if (activeProfile && activeProfile.calendarIds) {
+            setVisibleCalendars(activeProfile.calendarIds);
+          }
+        } catch (decryptError) {
+          console.error('Failed to decrypt settings:', decryptError);
+          // Keep local settings if decryption fails
+        }
+      } else {
+        console.log('No settings file on server, using local settings');
       }
     } catch (error) {
       console.log('Using local settings (server not available)');
@@ -218,6 +253,9 @@ const CalendarApp = () => {
     setCurrentUser(username);
     setUserPassword(password);
     setIsAuthenticated(true);
+    
+    // Store password in sessionStorage (cleared when browser closes)
+    sessionStorage.setItem('tcapp_temp_password', password);
 
     if (settingsData) {
       setCalendarUrls(settingsData.calendarUrls || []);
@@ -243,6 +281,7 @@ const CalendarApp = () => {
     setCurrentUser(null);
     setUserPassword('');
     localStorage.removeItem('tcapp_auth_session');
+    sessionStorage.removeItem('tcapp_temp_password');
   };
 
   // Handle profile switching - load calendars from the selected profile
