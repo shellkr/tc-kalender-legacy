@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Menu, X, Calendar, Upload, Settings, Moon, Sun, List, Grid, User } from 'lucide-react';
+import { Menu, X, Calendar, Upload, Settings, Moon, Sun, List, Grid, User, Save } from 'lucide-react';
 import ListView from './components/ListView';
 import MonthView from './components/MonthView';
 import ConvertView from './components/ConvertView';
@@ -13,6 +13,8 @@ const CalendarApp = () => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
   const [userPassword, setUserPassword] = useState('');
+  const [lastSaveTime, setLastSaveTime] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const loadFromStorage = (key, defaultValue) => {
     try {
@@ -71,6 +73,7 @@ const CalendarApp = () => {
   const hasAutoReloaded = useRef(false);
   // Track if we're currently switching profiles to prevent sync loops
   const isProfileSwitching = useRef(false);
+  const saveTimeoutRef = useRef(null);
 
   const [keywordRules, setKeywordRules] = useState(loadFromStorage('tcapp_keywordRules', [
     { id: 'kti', keywords: ['kti'], color: '#ff6b35', textColor: '#ffffff', name: 'KTI' },
@@ -113,8 +116,14 @@ const CalendarApp = () => {
   };
 
   // Save settings to server
-  const saveSettingsToServer = async () => {
-    if (!isAuthenticated || !currentUser || !userPassword) return;
+  const saveSettingsToServer = useCallback(async () => {
+    if (!isAuthenticated || !currentUser || !userPassword) {
+      console.log('Not authenticated, skipping save');
+      return;
+    }
+
+    setIsSaving(true);
+    console.log('Starting save to server...');
 
     try {
       const userHash = await hashUsername(currentUser);
@@ -125,8 +134,16 @@ const CalendarApp = () => {
         keywordRules,
         profiles,
         activeProfileId,
+        visibleCalendars,
         darkMode: isDarkMode
       };
+
+      console.log('Saving settings:', {
+        calendars: calendarUrls.length,
+        rules: keywordRules.length,
+        profiles: profiles.length,
+        activeProfile: activeProfileId
+      });
 
       const encrypted = await encryptData(settingsData, userPassword);
 
@@ -146,27 +163,55 @@ const CalendarApp = () => {
         });
 
         if (response.ok) {
-          console.log('Settings synced to server successfully');
+          console.log('✅ Settings synced to server successfully');
+          setLastSaveTime(new Date());
         } else {
-          console.warn('Server sync failed, using localStorage only');
+          console.warn('⚠️ Server sync failed, using localStorage only');
+          setLastSaveTime(new Date());
         }
       } catch (fetchError) {
-        console.warn('Server not available, using localStorage only');
+        console.warn('⚠️ Server not available, using localStorage only');
+        setLastSaveTime(new Date());
       }
     } catch (error) {
-      console.error('Failed to save settings:', error);
+      console.error('❌ Failed to save settings:', error);
+    } finally {
+      setIsSaving(false);
     }
-  };
+  }, [isAuthenticated, currentUser, userPassword, calendarUrls, keywordRules, profiles, activeProfileId, visibleCalendars, isDarkMode]);
 
-  // Auto-save settings when they change
+  // Auto-save with debounce - triggers on any settings change
   useEffect(() => {
-    if (isAuthenticated) {
-      const timeoutId = setTimeout(() => {
-        saveSettingsToServer();
-      }, 1000);
-      return () => clearTimeout(timeoutId);
+    if (!isAuthenticated) return;
+
+    // Clear existing timeout
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
     }
-  }, [calendarUrls, keywordRules, profiles, activeProfileId, isDarkMode]);
+
+    // Set new timeout for 2 seconds after last change
+    console.log('Settings changed, scheduling auto-save...');
+    saveTimeoutRef.current = setTimeout(() => {
+      console.log('Auto-save triggered');
+      saveSettingsToServer();
+    }, 2000);
+
+    // Cleanup
+    return () => {
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+      }
+    };
+  }, [calendarUrls, keywordRules, profiles, activeProfileId, visibleCalendars, isDarkMode, saveSettingsToServer, isAuthenticated]);
+
+  // Manual save function
+  const handleManualSave = () => {
+    console.log('Manual save triggered');
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+    }
+    saveSettingsToServer();
+  };
 
   // Handle login
   const handleLogin = (username, password, settingsData) => {
@@ -200,7 +245,7 @@ const CalendarApp = () => {
     localStorage.removeItem('tcapp_auth_session');
   };
 
-  // FIXED: Handle profile switching - load calendars from the selected profile
+  // Handle profile switching - load calendars from the selected profile
   useEffect(() => {
     console.log('[Profile Switch] Active profile changed to:', activeProfileId);
     isProfileSwitching.current = true;
@@ -218,10 +263,9 @@ const CalendarApp = () => {
     setTimeout(() => {
       isProfileSwitching.current = false;
     }, 100);
-  }, [activeProfileId, profiles.length]); // Only depend on activeProfileId and profiles length
+  }, [activeProfileId, profiles.length]);
 
-  // FIXED: Update profile's calendar selection when visibleCalendars changes
-  // But ONLY if we're not currently switching profiles
+  // Update profile's calendar selection when visibleCalendars changes
   useEffect(() => {
     if (isProfileSwitching.current) {
       console.log('[Calendar Update] Skipping update - profile switch in progress');
@@ -263,9 +307,6 @@ const CalendarApp = () => {
   useEffect(() => {
     localStorage.setItem('tcapp_calendarUrls', JSON.stringify(calendarUrls));
   }, [calendarUrls]);
-
-  // REMOVED: Don't save visibleCalendars directly to localStorage
-  // It's now managed entirely through profiles
 
   useEffect(() => {
     localStorage.setItem('tcapp_selectedDate', JSON.stringify(selectedDate));
@@ -517,6 +558,23 @@ const CalendarApp = () => {
                   ))}
                 </select>
               </div>
+
+              {/* Save indicator */}
+              {activeView === 'settings' && (
+                <button
+                  onClick={handleManualSave}
+                  disabled={isSaving}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg transition-colors ${
+                    isSaving
+                      ? 'bg-gray-400 cursor-not-allowed'
+                      : 'bg-green-600 hover:bg-green-700'
+                  } text-white`}
+                  title={lastSaveTime ? `Senast sparad: ${lastSaveTime.toLocaleTimeString('sv-SE')}` : 'Spara ändringar'}
+                >
+                  <Save size={18} className={isSaving ? 'animate-pulse' : ''} />
+                  {isSaving ? 'Sparar...' : 'Spara'}
+                </button>
+              )}
               
               <button
                 onClick={toggleDarkMode}
